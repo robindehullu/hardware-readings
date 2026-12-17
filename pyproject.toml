@@ -1,0 +1,16 @@
+[project]
+name = "hardware-readings"
+version = "0.1.0"
+description = "This desktop's hardware readings (nvidia-smi, /proc, hwmon, cpufreq) and a 1 Hz sampler, shared by evalkit and gamekit"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hardware_readings"]

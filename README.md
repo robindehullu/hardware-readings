@@ -3,8 +3,9 @@
 This desktop's hardware readings in one package, for every benchmark repo in `~/bench` that measures on it:
 
 - `hardware_readings.readings`: the only caller of `nvidia-smi` and the only reader of `/proc/meminfo`, `/proc/stat`,
-  `/sys/class/hwmon` and the cpufreq files. Each function says what it raises or when it returns None, so the caller
-  decides what a missing reading means for it.
+  `/proc/cpuinfo`, `/sys/class/hwmon`, the cpufreq files, `/sys/class/power_supply` and the ACPI platform profile.
+  Each function says what it raises or when it returns None, so the caller decides what a missing reading means for
+  it.
 - `hardware_readings.sampler.Sampler`: GPU and CPU once a second in a thread, summed up over any window afterwards
   (GPU load, power, clocks, VRAM, video encoder, power and thermal limits, CPU load and its busiest core).
 

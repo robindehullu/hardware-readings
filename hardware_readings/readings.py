@@ -1,5 +1,6 @@
 """This machine's hardware: the only caller of nvidia-smi and the only reader of /proc/meminfo, /proc/stat,
-/sys/class/hwmon and the cpufreq files, for every repo that uses this package.
+/proc/cpuinfo, /sys/class/hwmon, the cpufreq files, /sys/class/power_supply and the ACPI platform profile, for every
+repo that uses this package.
 
 Each function keeps the failure behaviour its callers rely on, so a caller still decides what a missing nvidia-smi or
 an unreadable file means for it: nvidia-smi missing raises OSError (FileNotFoundError), one that hangs raises
@@ -17,6 +18,10 @@ HWMON = Path("/sys/class/hwmon")
 MEMINFO = Path("/proc/meminfo")
 PROC_STAT = Path("/proc/stat")
 CPUFREQ = Path("/sys/devices/system/cpu")
+CPUINFO = Path("/proc/cpuinfo")
+POWER_SUPPLY = Path("/sys/class/power_supply")
+PLATFORM_PROFILE = Path("/sys/firmware/acpi/platform_profile")
+AC_TYPES = ("Mains", "USB")     # a supply of either type that is online powers the machine from a wall
 
 
 # ---------- the GPU (nvidia-smi) ----------
@@ -191,3 +196,47 @@ def cpu_mhz_max() -> int:
     if not files:
         raise FileNotFoundError(f"no scaling_cur_freq under {CPUFREQ}")
     return max(int(f.read_text()) for f in files) // 1000
+
+
+def cpu_model() -> str | None:
+    """The CPU's model name (/proc/cpuinfo's first `model name`); None when the file has none."""
+    with open(CPUINFO) as f:
+        for line in f:
+            key, _, value = line.partition(":")
+            if key.strip() == "model name":
+                return value.strip()
+    return None
+
+
+# ---------- power (/sys/class/power_supply, the ACPI platform profile): what a laptop adds ----------
+
+def _read(p: Path) -> str | None:
+    try:
+        return p.read_text().strip()
+    except OSError:
+        return None
+
+
+def power_state() -> dict | None:
+    """{ac_online, batteries: [{name, capacity_pct, status}]} of the machine's own supplies; None when it has neither
+    a wall supply nor a battery (a desktop). A battery of a device (a mouse: scope Device) is left out. ac_online is
+    True when a Mains or USB supply is online, None when the machine has a battery but no supply that says."""
+    if not POWER_SUPPLY.is_dir():
+        return None
+    ac, batteries = [], []
+    for d in sorted(POWER_SUPPLY.iterdir()):
+        kind = _read(d / "type")
+        if kind in AC_TYPES and _read(d / "online") is not None:
+            ac.append(_read(d / "online") == "1")
+        elif kind == "Battery" and _read(d / "scope") != "Device":
+            capacity = _read(d / "capacity")
+            batteries.append({"name": d.name, "capacity_pct": int(capacity) if capacity is not None else None,
+                              "status": _read(d / "status")})
+    if not ac and not batteries:
+        return None
+    return {"ac_online": any(ac) if ac else None, "batteries": batteries}
+
+
+def platform_profile() -> str | None:
+    """The ACPI platform profile (low-power, balanced, performance, ...); None when the firmware has none."""
+    return _read(PLATFORM_PROFILE)

@@ -84,3 +84,55 @@ def test_without_cpufreq_the_clock_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(readings, "CPUFREQ", tmp_path / "none")
     with pytest.raises(FileNotFoundError):
         readings.cpu_mhz_max()
+
+
+# ---------- /proc/cpuinfo, power supplies, platform profile: what a laptop adds ----------
+
+def supply(root, name: str, **files):
+    d = root / name
+    d.mkdir(parents=True)
+    for k, v in files.items():
+        (d / k).write_text(f"{v}\n")
+
+
+def test_cpu_model(tmp_path, monkeypatch):
+    f = tmp_path / "cpuinfo"
+    f.write_text("processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Core(TM) i7-11800H @ 2.30GHz\n\n"
+                 "processor\t: 1\nmodel name\t: Intel(R) Core(TM) i7-11800H @ 2.30GHz\n")
+    monkeypatch.setattr(readings, "CPUINFO", f)
+    assert readings.cpu_model() == "Intel(R) Core(TM) i7-11800H @ 2.30GHz"
+    f.write_text("processor\t: 0\nHardware\t: something\n")
+    assert readings.cpu_model() is None
+
+
+def test_power_state_of_a_laptop_on_ac(tmp_path, monkeypatch):
+    root = tmp_path / "power_supply"
+    supply(root, "ACAD", type="Mains", online=1)
+    supply(root, "BAT0", type="Battery", capacity=87, status="Charging")
+    supply(root, "hidpp_battery_0", type="Battery", scope="Device", capacity=40, status="Discharging")  # a mouse
+    monkeypatch.setattr(readings, "POWER_SUPPLY", root)
+    assert readings.power_state() == {"ac_online": True,
+                                      "batteries": [{"name": "BAT0", "capacity_pct": 87, "status": "Charging"}]}
+
+
+def test_power_state_on_battery_and_usb_c_charging(tmp_path, monkeypatch):
+    root = tmp_path / "power_supply"
+    supply(root, "ACAD", type="Mains", online=0)
+    supply(root, "BAT0", type="Battery", capacity=55, status="Discharging")
+    monkeypatch.setattr(readings, "POWER_SUPPLY", root)
+    assert readings.power_state()["ac_online"] is False
+    supply(root, "ucsi-source-psy-USBC000:001", type="USB", online=1)    # a USB-C charger counts as AC
+    assert readings.power_state()["ac_online"] is True
+
+
+def test_a_desktop_has_no_power_state_or_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(readings, "POWER_SUPPLY", tmp_path / "none")
+    monkeypatch.setattr(readings, "PLATFORM_PROFILE", tmp_path / "none")
+    assert readings.power_state() is None and readings.platform_profile() is None
+
+
+def test_platform_profile(tmp_path, monkeypatch):
+    f = tmp_path / "platform_profile"
+    f.write_text("performance\n")
+    monkeypatch.setattr(readings, "PLATFORM_PROFILE", f)
+    assert readings.platform_profile() == "performance"
